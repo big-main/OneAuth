@@ -1,9 +1,20 @@
 # Google App Engine generated folder
 appengine-generated/
 
-# OneAuth MVP
+# Dependencies and build output
 node_modules/
-oneauth.db
-oneauth.db-shm
-oneauth.db-wal
+dist/
+coverage/
+
+# Local environment files (keep the committed template)
 .env
+.env.*
+!.env.example
+
+# Local databases and logs
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+*.log

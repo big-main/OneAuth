@@ -25,6 +25,8 @@ Status: early MVP, one connector (GitHub), single owner. See `PLAN.md` and `VALI
 - Consent is always required; deny returns `access_denied`.
 - Consent form requires a per-request CSRF token.
 - Authorization codes are single use and bound to client, redirect URI and PKCE verifier.
+- Consent grants individual MCP tools, not an entire connector. Nothing is selected by default; unapproved tools are hidden from discovery and blocked if called directly.
+- GitHub requests only `read:user`; repository listing is limited to public repositories.
 - GitHub callback `state` is server-side and single use: forged or replayed callbacks fail.
 - Client-supplied names are HTML-escaped on the consent page.
 - Provider tokens never appear in MCP responses.
@@ -59,13 +61,13 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 npm test
 ```
 
-18 tests cover discovery, registration, PKCE, consent, CSRF, code reuse, state replay, token hashing,
+19 tests cover discovery, registration, PKCE, consent, per-tool grants, CSRF, code reuse, state replay, token hashing,
 revocation and the MCP surface. The GitHub network calls are stubbed in tests.
 
 ## Known limits
 
 - Single owner per instance. No multi-user accounts.
-- One connector (GitHub). The GitHub connector requests `repo` scope to list private repos, which is broader than needed for read-only use.
+- One connector (GitHub). The connector requests only `read:user`; repository listing is public-only. Private repository access is intentionally not supported.
 - No refresh tokens; OneAuth access tokens last 1 hour, then the client must re-authorize.
 - The consent page is not bound to the browser that started the request. Anyone who has the consent URL can see it. Consent URLs expire after 10 minutes and are single use.
 - Consent requires the owner to be present; there is no login screen yet.

@@ -27,6 +27,9 @@ globalThis.fetch = async (url, opts = {}) => {
     githubCalls.lastAuth = opts.headers?.Authorization;
     return Response.json({ login: 'octocat', name: 'Octo Cat', html_url: 'https://github.com/octocat' });
   }
+  if (u.startsWith('https://api.github.com/users/octocat/repos?type=public')) {
+    return Response.json([{ full_name: 'octocat/hello-world', updated_at: '2026-12-01T00:00:00Z', html_url: 'https://github.com/octocat/hello-world' }]);
+  }
   return realFetch(url, opts);
 };
 
@@ -80,11 +83,13 @@ async function authorize({ clientId, redirectUri = 'http://localhost:9999/cb', c
   return { reqId, csrf, page };
 }
 
-async function decide({ reqId, csrf, decision = 'allow' }) {
+async function decide({ reqId, csrf, decision = 'allow', tools = ['github_whoami', 'github_list_repos'] }) {
+  const body = new URLSearchParams({ req: reqId, csrf, decision });
+  for (const tool of tools) body.append('tools', tool);
   return fetch(`${base}/consent/decision`, {
     method: 'POST',
     headers: { 'content-type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ req: reqId, csrf, decision }),
+    body,
     ...noRedirect
   });
 }
@@ -121,7 +126,9 @@ async function connectGithub(clientId) {
   const reqId = new URL(first.headers.get('location'), base).searchParams.get('req');
   const r = await fetch(`${base}/connect/github?req=${reqId}`, noRedirect);
   assert.equal(r.status, 302);
-  const ghState = new URL(r.headers.get('location')).searchParams.get('state');
+  const authUrl = new URL(r.headers.get('location'));
+  assert.equal(authUrl.searchParams.get('scope'), 'read:user', 'GitHub OAuth must request only profile scope');
+  const ghState = authUrl.searchParams.get('state');
   const cb = await fetch(`${base}/connect/github/callback?code=gh-code&state=${ghState}`, noRedirect);
   assert.equal(cb.status, 302);
   assert.match(cb.headers.get('location'), /^\/consent\?req=/);
@@ -200,8 +207,41 @@ test('full flow: connect GitHub, consent, token, and MCP tool call', async () =>
   assert.equal(githubCalls.lastAuth, 'Bearer gho_fake_provider_token', 'provider token used server-side');
   assert.ok(!JSON.stringify(call).includes('gho_fake_provider_token'), 'provider token never returned to client');
 
+  const repos = await (await mcp(token, { jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'github_list_repos', arguments: {} } })).json();
+  assert.equal(repos.result.isError, false);
+  assert.ok(repos.result.content[0].text.includes('octocat/hello-world'));
+
   const audit = await (await fetch(`${base}/audit`, { headers: { authorization: `Bearer ${ADMIN}` } })).json();
   assert.ok(audit.some((row) => row.tool === 'github_whoami' && row.ok === 1));
+});
+
+
+test('per-tool consent limits discovery and blocks ungranted operations', async () => {
+  const clientId = await register('Least Privilege Client');
+  const { verifier, challenge } = pkce();
+  await connectGithub(clientId);
+  const { code } = await getCode({ clientId, challenge });
+  const tokenResponse = await exchange({ code, verifier, clientId });
+  const { access_token: token } = await tokenResponse.json();
+
+  const listed = await (await mcp(token, { jsonrpc: '2.0', id: 1, method: 'tools/list' })).json();
+  const names = listed.result.tools.map((tool) => tool.name);
+  assert.deepEqual(names, ['github_list_repos', 'github_whoami']);
+
+  const limitedClient = await register('Profile Only Client');
+  const { verifier: verifier2, challenge: challenge2 } = pkce();
+  const auth = await authorize({ clientId: limitedClient, challenge: challenge2 });
+  const decision = await decide({ reqId: auth.reqId, csrf: auth.csrf, tools: ['github_whoami'] });
+  assert.equal(decision.status, 302);
+  const code2 = new URL(decision.headers.get('location'), base).searchParams.get('code');
+  const token2 = (await (await exchange({ code: code2, verifier: verifier2, clientId: limitedClient })).json()).access_token;
+
+  const limitedList = await (await mcp(token2, { jsonrpc: '2.0', id: 2, method: 'tools/list' })).json();
+  assert.deepEqual(limitedList.result.tools.map((tool) => tool.name), ['github_whoami']);
+
+  const denied = await (await mcp(token2, { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'github_list_repos', arguments: {} } })).json();
+  assert.equal(denied.result.isError, true);
+  assert.match(denied.result.content[0].text, /Permission denied/);
 });
 
 test('consent is required even when GitHub is already connected (no silent code)', async () => {
