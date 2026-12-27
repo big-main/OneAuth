@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import { openDb } from './db.js';
 import { createApp } from './app.js';
+import { installConsentSession } from './consent-session.js';
 
 const BASE_URL = process.env.BASE_URL || 'http://localhost:8787';
 const PORT = Number(process.env.PORT || 8787);
@@ -20,6 +21,7 @@ const app = createApp({
   ownerId: process.env.OWNER_ID || 'owner',
   adminToken: process.env.ADMIN_TOKEN || null
 });
+installConsentSession(app, db, () => BASE_URL);
 
 app.listen(PORT, () => {
   console.log(`OneAuth listening on ${BASE_URL} (port ${PORT})`);
