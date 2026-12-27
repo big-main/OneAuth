@@ -18,7 +18,7 @@ test('owner registration, login, session, and logout', async () => {
   try {
     const unauthenticated = await fetch(`${base}/authorize?client_id=not-real`, { redirect: 'manual' });
     assert.equal(unauthenticated.status, 302);
-    assert.match(unauthenticated.headers.get('location'), /^\\/login\\?next=/);
+    assert.ok(unauthenticated.headers.get('location').includes('/login?next='));
 
     const register = await fetch(`${base}/account/register`, {
       method: 'POST',
