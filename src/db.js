@@ -18,6 +18,7 @@ export function openDb(file) {
     -- An in-flight /authorize request waiting for consent. Single use, short-lived.
     CREATE TABLE IF NOT EXISTS pending_auth (
       req_id         TEXT PRIMARY KEY,
+      owner_id       TEXT,
       client_id      TEXT NOT NULL,
       redirect_uri   TEXT NOT NULL,
       code_challenge TEXT NOT NULL,
@@ -37,6 +38,7 @@ export function openDb(file) {
     -- Authorization codes issued after consent. Single use (deleted on redemption).
     CREATE TABLE IF NOT EXISTS auth_codes (
       code           TEXT PRIMARY KEY,
+      owner_id      TEXT,
       client_id      TEXT NOT NULL,
       redirect_uri   TEXT NOT NULL,
       code_challenge TEXT NOT NULL,
@@ -47,6 +49,7 @@ export function openDb(file) {
     -- OneAuth access tokens. Only the SHA-256 hash is stored, never the token.
     CREATE TABLE IF NOT EXISTS tokens (
       token_hash TEXT PRIMARY KEY,
+      owner_id   TEXT,
       client_id  TEXT NOT NULL,
       connectors TEXT NOT NULL,              -- JSON array
       expires_at INTEGER NOT NULL
@@ -65,12 +68,23 @@ export function openDb(file) {
     CREATE TABLE IF NOT EXISTS audit (
       id        INTEGER PRIMARY KEY AUTOINCREMENT,
       ts        INTEGER NOT NULL,
+      owner_id  TEXT,
       client_id TEXT NOT NULL,
       tool      TEXT NOT NULL,
       ok        INTEGER NOT NULL,
       error     TEXT
     );
   `);
+
+  // Backward-compatible additive migrations for databases created by earlier MVP versions.
+  const ensureColumn = (table, column, definition) => {
+    const columns = db.prepare(`PRAGMA table_info(${table})`).all();
+    if (!columns.some((item) => item.name === column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+  };
+  ensureColumn('pending_auth', 'owner_id', 'TEXT');
+  ensureColumn('auth_codes', 'owner_id', 'TEXT');
+  ensureColumn('tokens', 'owner_id', 'TEXT');
+  ensureColumn('audit', 'owner_id', 'TEXT');
 
   return db;
 }
