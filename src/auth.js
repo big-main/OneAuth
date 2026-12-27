@@ -38,12 +38,18 @@ function safeNext(value) {
 }
 
 function rejectCrossOrigin(req, res) {
-  const origin = req.headers.origin;
-  if (!origin) return false;
+  const expectedOrigin = new URL(baseUrl()).origin;
+  const suppliedOrigin = req.headers.origin;
+  const suppliedReferer = req.headers.referer;
+  // Browser form POSTs must prove their source. Missing Origin is not a pass.
   try {
-    if (new URL(origin).origin === new URL(baseUrl()).origin) return false;
+    if (suppliedOrigin) {
+      if (new URL(suppliedOrigin).origin === expectedOrigin) return false;
+    } else if (suppliedReferer) {
+      if (new URL(suppliedReferer).origin === expectedOrigin) return false;
+    }
   } catch {}
-  res.status(403).type('text').send('Cross-origin request rejected.');
+  res.status(403).type('text').send('Request origin could not be verified.');
   return true;
 }
 
