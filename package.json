@@ -1,12 +1,13 @@
 {
   "name": "oneauth-mvp",
-  "version": "0.1.0",
-  "description": "Minimal MVP: a token vault + MCP-compatible OAuth 2.1 authorization server fronting one connector (GitHub), so any MCP client (Claude, etc.) can call it without ever seeing the raw GitHub token.",
+  "version": "0.2.0",
+  "description": "Self-hostable OAuth 2.1 + MCP gateway with an encrypted credential vault (GitHub connector).",
   "type": "module",
   "main": "src/server.js",
   "scripts": {
     "start": "node src/server.js",
-    "dev": "node --watch src/server.js"
+    "dev": "node --watch src/server.js",
+    "test": "node --test test/oneauth.test.js"
   },
   "dependencies": {
     "express": "^4.19.2",

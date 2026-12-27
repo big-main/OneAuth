@@ -75,3 +75,11 @@ Given the stated goal (money fast, low upfront cost), don't fund the
    naming what specifically it does better for a specific underserved
    niche — "supports more adapters" is not a durable claim when the
    protocol itself is standardizing that.
+
+## Update: self-hosted is not an open gap
+
+Checked December 2026: several open-source, self-hostable projects already sell the "vault + OAuth for agents"
+pitch, including Open Connector (AGPL-3.0, self-hostable MCP gateway with an encrypted vault), Nango (open source,
+self-host), Executor.sh (open-source MCP gateway with Docker deployment), Jentic One (Apache-2.0 self-hosted broker),
+Agent Signet (Apache-2.0, self-hosted MCP credential vault), and agent-keyring (self-host or managed vault with
+per-secret approval). Self-hosting alone does not differentiate OneAuth.

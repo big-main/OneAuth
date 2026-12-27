@@ -2,75 +2,71 @@
 
 One account, one dashboard: every API, every API key, every secret, every authorized connection.
 
+OneAuth is a self-hosted OAuth 2.1 + MCP gateway. You connect your provider accounts once; MCP clients
+(Claude, Cursor, a coding agent, your own scripts) connect to OneAuth and call tools. Provider tokens are
+encrypted in a local vault and are never sent to the client.
 
-A working, minimal slice of the "OneAuth" idea: a **token vault + OAuth 2.1
-authorization server that fronts one connector (GitHub)**, exposed as an MCP
-server any MCP client (Claude, a coding agent, etc.) can connect to without
-ever seeing the raw GitHub token.
+Status: early MVP, one connector (GitHub), single owner. See `PLAN.md` and `VALIDATION.md`.
 
-This is deliberately **not** the 30-integration, 5-method, multi-phase build
-described in the original plan. It is the smallest piece of that plan that
-can be tested with real users this week, before any more time or money goes
-into the bigger version. See `VALIDATION.md` for why.
+## What it does
 
-## What it actually does
+- MCP OAuth 2.1 discovery (`/.well-known/oauth-authorization-server`, `/.well-known/oauth-protected-resource`)
+  and dynamic client registration (`/register`).
+- Authorization code + PKCE (S256 only). Authorize never issues a code directly: the owner must click Allow on a consent page.
+- The owner connects GitHub once. The provider token is encrypted with AES-256-GCM and stored in the vault.
+- Client tokens are random, stored only as SHA-256 hashes, expire after 1 hour, and can be revoked (`/revoke`).
+- MCP endpoint `/mcp` (Streamable HTTP, JSON responses): `initialize`, `tools/list`, `tools/call`.
+- Every tool call is written to an audit log, viewable at `/audit` with `ADMIN_TOKEN`.
+- Tool failures are returned as tool results with `isError: true`, per MCP.
 
-1. Implements MCP's OAuth 2.1 discovery (`/.well-known/oauth-authorization-server`,
-   `/.well-known/oauth-protected-resource`) and dynamic client registration
-   (`/register`) — so an MCP client can find and use it with zero manual
-   developer-portal setup.
-2. Runs a real (simplified) OAuth 2.1 authorization-code + PKCE flow.
-3. On first connect, sends the user through GitHub's own OAuth flow, then
-   **encrypts and vaults** the resulting GitHub access token (AES-256-GCM,
-   `better-sqlite3` storage). The client only ever receives a OneAuth-issued
-   token that is meaningless outside this server.
-4. Exposes two MCP tools over a JSON-RPC `/mcp` endpoint — `github_whoami`
-   and `github_list_repos` — gated on that OneAuth token. Each call decrypts
-   the vaulted GitHub token in-process, calls the GitHub API, and returns
-   only the result.
+## Security properties (tested)
 
-That's the whole "credential broker" pattern in miniature: **one vault,
-one connector, one real OAuth flow, one real MCP server** — provable in an
-afternoon instead of assumed across 30 platforms.
+- Redirect URIs must be registered; registration allows only https or loopback http.
+- Consent is always required; deny returns `access_denied`.
+- Consent form requires a per-request CSRF token.
+- Authorization codes are single use and bound to client, redirect URI and PKCE verifier.
+- GitHub callback `state` is server-side and single use: forged or replayed callbacks fail.
+- Client-supplied names are HTML-escaped on the consent page.
+- Provider tokens never appear in MCP responses.
 
 ## Setup
 
 ```bash
 npm install
-cp .env.example .env
-```
-
-Fill in `.env`:
-- Create a GitHub OAuth App at https://github.com/settings/developers
-  - Authorization callback URL: `http://localhost:8787/connect/github/callback`
-- Generate `VAULT_SECRET`:
-  ```bash
-  node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
-  ```
-
-```bash
+cp .env.example .env   # then fill in the values
 npm start
 ```
 
-## Trying it
+Create a GitHub OAuth App (github.com/settings/developers). Its callback URL must be
+`${BASE_URL}/connect/github/callback`. Generate `VAULT_SECRET` with:
 
-- `GET /.well-known/oauth-authorization-server` — discovery metadata.
-- `POST /register` with `{"client_name": "...", "redirect_uris": ["..."]}` —
-  register a client (this is what an MCP client does automatically).
-- Point any MCP-client-with-OAuth-support at `http://localhost:8787/mcp`
-  and it should walk the whole flow itself: discover → register → authorize
-  (you'll see a "Connect GitHub" page) → token → call `tools/list` and
-  `tools/call`.
-- For local testing without a real MCP client, drive the flow by hand with
-  curl (see the commented example in `src/server.js`'s route handlers for
-  the exact request shapes).
+```bash
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+```
 
-## What's deliberately NOT here (yet)
+| Variable | Purpose |
+|---|---|
+| `VAULT_SECRET` | Required, 32+ chars. Encrypts the vault. Losing it makes stored credentials unreadable. |
+| `BASE_URL` | Public URL of this server (must match the GitHub callback). |
+| `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | GitHub OAuth App credentials. |
+| `DB_PATH` | SQLite file location (default `./oneauth.db`). |
+| `OWNER_ID` | Owner identity for the vault (default `owner`). |
+| `ADMIN_TOKEN` | Enables `/audit`. Unset disables it. |
 
-- Real user accounts/login (there's a single hardcoded `demo-user`).
-- More than one connector.
-- Refresh tokens, token revocation UI, audit logs, rate limits, teams/orgs.
-- Production secrets handling (this uses a local `.env` + SQLite file).
+## Tests
 
-None of that is hard — it's all additive once (if) real usage shows the
-core loop is worth building out. See `VALIDATION.md` and `PLAN.md`.
+```bash
+npm test
+```
+
+18 tests cover discovery, registration, PKCE, consent, CSRF, code reuse, state replay, token hashing,
+revocation and the MCP surface. The GitHub network calls are stubbed in tests.
+
+## Known limits
+
+- Single owner per instance. No multi-user accounts.
+- One connector (GitHub). The GitHub connector requests `repo` scope to list private repos, which is broader than needed for read-only use.
+- No refresh tokens; OneAuth access tokens last 1 hour, then the client must re-authorize.
+- The consent page is not bound to the browser that started the request. Anyone who has the consent URL can see it. Consent URLs expire after 10 minutes and are single use.
+- Consent requires the owner to be present; there is no login screen yet.
+- Verified against the official MCP TypeScript SDK client (protocol negotiation, `tools/list`, `tools/call`) with a seeded test credential, not a live GitHub account.
