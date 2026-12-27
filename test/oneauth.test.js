@@ -217,7 +217,7 @@ test('per-tool consent limits discovery and blocks ungranted operations', async 
 
   const listed = await (await mcp(token, { jsonrpc: '2.0', id: 1, method: 'tools/list' })).json();
   const names = listed.result.tools.map((tool) => tool.name);
-  assert.deepEqual(names, ['github_whoami', 'github_list_repos']);
+  assert.deepEqual(names, ['github_list_repos', 'github_whoami']);
 
   const limitedClient = await register('Profile Only Client');
   const { verifier: verifier2, challenge: challenge2 } = pkce();
