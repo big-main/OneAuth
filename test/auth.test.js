@@ -16,6 +16,10 @@ test('owner registration, login, session, and logout', async () => {
   const base = `http://127.0.0.1:${server.address().port}`;
 
   try {
+    const unauthenticated = await fetch(`${base}/authorize?client_id=not-real`, { redirect: 'manual' });
+    assert.equal(unauthenticated.status, 302);
+    assert.match(unauthenticated.headers.get('location'), /^\\/login\\?next=/);
+
     const register = await fetch(`${base}/account/register`, {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
