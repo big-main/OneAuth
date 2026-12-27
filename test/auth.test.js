@@ -10,13 +10,13 @@ test('owner registration, login, session, and logout', async () => {
   app.use(express.urlencoded({ extended: false }));
   app.use(express.json());
   installOwnerAuth(app, db, () => 'http://localhost');
-  app.get('/private', (req, res) => res.json({ userId: req.userId, email: req.userEmail }));
+  app.get('/private', (req, res) => req.userId ? res.json({ userId: req.userId, email: req.userEmail }) : res.status(401).end());
   const server = app.listen(0, '127.0.0.1');
   await new Promise((resolve) => server.once('listening', resolve));
   const base = `http://127.0.0.1:${server.address().port}`;
 
   try {
-    const register = await fetch(`${base}/register`, {
+    const register = await fetch(`${base}/account/register`, {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({ email: 'owner@example.com', password: 'correct-horse-battery-staple', next: '/private' }),
@@ -32,7 +32,7 @@ test('owner registration, login, session, and logout', async () => {
     assert.ok(identity.userId);
     assert.equal(identity.email, 'owner@example.com');
 
-    const duplicate = await fetch(`${base}/register`, {
+    const duplicate = await fetch(`${base}/account/register`, {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({ email: 'OWNER@example.com', password: 'correct-horse-battery-staple' }),
