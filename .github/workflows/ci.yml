@@ -2,7 +2,7 @@ name: OneAuth CI
 
 on:
   push:
-    branches: [main, permission-firewall, owner-auth, csrf-hardening]
+    branches: [main, permission-firewall, owner-auth, csrf-hardening, oneauth]
   pull_request:
     branches: [main]
 
