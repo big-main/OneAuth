@@ -46,17 +46,17 @@ export function createApp({ db, baseUrl, ownerId = 'owner', adminToken = null })
     getClient: db.prepare('SELECT * FROM clients WHERE client_id = ?'),
     insertClient: db.prepare('INSERT INTO clients (client_id, client_name, redirect_uris) VALUES (?, ?, ?)'),
     insertPending: db.prepare(
-      'INSERT INTO pending_auth (req_id, owner_id, client_id, redirect_uri, code_challenge, state, csrf, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+      'INSERT INTO pending_auth (req_id, client_id, redirect_uri, code_challenge, state, csrf, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
     ),
     getPending: db.prepare('SELECT * FROM pending_auth WHERE req_id = ?'),
     deletePending: db.prepare('DELETE FROM pending_auth WHERE req_id = ?'),
     insertGhState: db.prepare('INSERT INTO github_states (state, req_id, expires_at) VALUES (?, ?, ?)'),
     takeGhState: db.prepare('DELETE FROM github_states WHERE state = ? RETURNING *'),
     insertCode: db.prepare(
-      'INSERT INTO auth_codes (code, owner_id, client_id, redirect_uri, code_challenge, connectors, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
+      'INSERT INTO auth_codes (code, client_id, redirect_uri, code_challenge, connectors, expires_at) VALUES (?, ?, ?, ?, ?, ?)'
     ),
     takeCode: db.prepare('DELETE FROM auth_codes WHERE code = ? RETURNING *'),
-    insertToken: db.prepare('INSERT INTO tokens (token_hash, owner_id, client_id, connectors, expires_at) VALUES (?, ?, ?, ?, ?)'),
+    insertToken: db.prepare('INSERT INTO tokens (token_hash, client_id, connectors, expires_at) VALUES (?, ?, ?, ?)'),
     getToken: db.prepare('SELECT * FROM tokens WHERE token_hash = ?'),
     deleteToken: db.prepare('DELETE FROM tokens WHERE token_hash = ?'),
     getVault: db.prepare('SELECT * FROM vault WHERE owner_id = ? AND connector = ?'),
@@ -64,12 +64,11 @@ export function createApp({ db, baseUrl, ownerId = 'owner', adminToken = null })
       `INSERT INTO vault (owner_id, connector, access_token_enc) VALUES (?, ?, ?)
        ON CONFLICT(owner_id, connector) DO UPDATE SET access_token_enc = excluded.access_token_enc`
     ),
-    insertAudit: db.prepare('INSERT INTO audit (ts, owner_id, client_id, tool, ok, error) VALUES (?, ?, ?, ?, ?, ?)'),
-    recentAudit: db.prepare('SELECT * FROM audit WHERE owner_id = ? ORDER BY id DESC LIMIT ?'),
+    insertAudit: db.prepare('INSERT INTO audit (ts, client_id, tool, ok, error) VALUES (?, ?, ?, ?, ?)'),
+    recentAudit: db.prepare('SELECT * FROM audit ORDER BY id DESC LIMIT ?'),
   };
 
-  const currentOwner = (req) => req.userId || ownerId;
-  const isConnected = (owner, connector) => Boolean(stmt.getVault.get(owner, connector));
+  const isConnected = (connector) => Boolean(stmt.getVault.get(ownerId, connector));
 
   // Loads a pending consent request, or null if it's unknown or expired.
   function livePending(reqId) {
@@ -158,7 +157,6 @@ export function createApp({ db, baseUrl, ownerId = 'owner', adminToken = null })
     const reqId = randomId(32);
     stmt.insertPending.run(
       reqId,
-      currentOwner(req),
       client.client_id,
       String(redirect_uri),
       String(code_challenge),
@@ -174,11 +172,10 @@ export function createApp({ db, baseUrl, ownerId = 'owner', adminToken = null })
     if (!pending) {
       return res.status(400).send(page('Expired', '<p>This sign-in request expired. Start again from your app.</p>'));
     }
-    if (pending.owner_id !== currentOwner(req)) return res.status(403).send(page('Forbidden', '<p>This request belongs to another account.</p>'));
     const client = stmt.getClient.get(pending.client_id);
     const name = esc(client.client_name);
 
-    if (!isConnected(pending.owner_id, 'github')) {
+    if (!isConnected('github')) {
       return res.send(
         page(
           'Connect an account',
@@ -228,7 +225,6 @@ export function createApp({ db, baseUrl, ownerId = 'owner', adminToken = null })
     const submittedTools = req.body?.tools == null ? [] : Array.isArray(req.body.tools) ? req.body.tools : [req.body.tools];
     const pending = livePending(reqId);
     if (!pending) return res.status(400).send(page('Expired', '<p>This sign-in request expired.</p>'));
-    if (pending.owner_id !== currentOwner(req)) return res.status(403).send(page('Forbidden', '<p>This request belongs to another account.</p>'));
     if (csrf !== pending.csrf) return res.status(400).send(page('Error', '<p>Invalid form submission.</p>'));
 
     // Single use: the request is consumed whatever the owner chose.
@@ -237,7 +233,7 @@ export function createApp({ db, baseUrl, ownerId = 'owner', adminToken = null })
     if (decision !== 'allow') {
       return redirectError(res, pending.redirect_uri, pending.state, 'access_denied', 'The owner denied access');
     }
-    if (!isConnected(pending.owner_id, 'github')) {
+    if (!isConnected('github')) {
       return redirectError(res, pending.redirect_uri, pending.state, 'access_denied', 'No connected account');
     }
 
@@ -252,7 +248,6 @@ export function createApp({ db, baseUrl, ownerId = 'owner', adminToken = null })
     const code = randomId(32);
     stmt.insertCode.run(
       code,
-      pending.owner_id,
       pending.client_id,
       pending.redirect_uri,
       pending.code_challenge,
@@ -273,7 +268,6 @@ export function createApp({ db, baseUrl, ownerId = 'owner', adminToken = null })
   app.get('/connect/github', (req, res) => {
     const pending = livePending(req.query.req);
     if (!pending) return res.status(400).send(page('Expired', '<p>This sign-in request expired.</p>'));
-    if (pending.owner_id !== currentOwner(req)) return res.status(403).send(page('Forbidden', '<p>This request belongs to another account.</p>'));
     if (!process.env.GITHUB_CLIENT_ID) {
       return res.status(500).send(page('Setup needed', '<p>GITHUB_CLIENT_ID is not configured.</p>'));
     }
@@ -298,7 +292,6 @@ export function createApp({ db, baseUrl, ownerId = 'owner', adminToken = null })
     }
     const pending = livePending(ghState.req_id);
     if (!pending) return res.status(400).send(page('Expired', '<p>This sign-in request expired.</p>'));
-    if (pending.owner_id !== currentOwner(req)) return res.status(403).send(page('Forbidden', '<p>This request belongs to another account.</p>'));
 
     try {
       const token = await connectors.github.exchangeCode({
@@ -307,7 +300,7 @@ export function createApp({ db, baseUrl, ownerId = 'owner', adminToken = null })
         code: String(code || ''),
         redirectUri: `${base()}/connect/github/callback`
       });
-      stmt.upsertVault.run(pending.owner_id, 'github', encrypt(token));
+      stmt.upsertVault.run(ownerId, 'github', encrypt(token));
     } catch (err) {
       return res.status(502).send(page('Error', '<p>GitHub sign-in failed. Try again.</p>'));
     }
@@ -339,7 +332,7 @@ export function createApp({ db, baseUrl, ownerId = 'owner', adminToken = null })
     }
 
     const accessToken = randomId(32);
-    stmt.insertToken.run(sha256hex(accessToken), row.owner_id, row.client_id, row.connectors, Date.now() + TOKEN_TTL_MS);
+    stmt.insertToken.run(sha256hex(accessToken), row.client_id, row.connectors, Date.now() + TOKEN_TTL_MS);
     res.set('Cache-Control', 'no-store');
     res.json({ access_token: accessToken, token_type: 'Bearer', expires_in: TOKEN_TTL_MS / 1000 });
   });
@@ -362,7 +355,7 @@ export function createApp({ db, baseUrl, ownerId = 'owner', adminToken = null })
       res.set('WWW-Authenticate', `Bearer resource_metadata="${base()}/.well-known/oauth-protected-resource"`);
       return res.status(401).json({ error: 'invalid_token' });
     }
-    req.grant = { ownerId: row.owner_id || ownerId, clientId: row.client_id, tools: JSON.parse(row.connectors) };
+    req.grant = { clientId: row.client_id, tools: JSON.parse(row.connectors) };
     next();
   }
 
@@ -416,7 +409,7 @@ export function createApp({ db, baseUrl, ownerId = 'owner', adminToken = null })
       const tool = allTools[name];
       if (!tool) return rpcError(res, id, -32602, `Unknown tool: ${name}`);
 
-      const log = (ok, error) => stmt.insertAudit.run(Date.now(), req.grant.ownerId, req.grant.clientId, name, ok ? 1 : 0, error || null);
+      const log = (ok, error) => stmt.insertAudit.run(Date.now(), req.grant.clientId, name, ok ? 1 : 0, error || null);
       if (!grantedTools.has(name)) {
         log(false, 'permission_denied');
         return res.json({
@@ -426,7 +419,7 @@ export function createApp({ db, baseUrl, ownerId = 'owner', adminToken = null })
         });
       }
 
-      const vault = stmt.getVault.get(req.grant.ownerId, tool.connector);
+      const vault = stmt.getVault.get(ownerId, tool.connector);
       if (!vault) {
         log(false, 'no_credential');
         return res.json({
@@ -465,7 +458,7 @@ export function createApp({ db, baseUrl, ownerId = 'owner', adminToken = null })
   app.get('/audit', (req, res) => {
     const auth = req.headers.authorization || '';
     if (!adminToken || auth !== `Bearer ${adminToken}`) return res.status(404).end();
-    res.json(stmt.recentAudit.all(req.userId || ownerId, 100));
+    res.json(stmt.recentAudit.all(100));
   });
 
   app.get('/', (req, res) => {

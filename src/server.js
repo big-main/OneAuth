@@ -2,7 +2,6 @@ import 'dotenv/config';
 import { openDb } from './db.js';
 import { createApp } from './app.js';
 import { installConsentSession } from './consent-session.js';
-import { installOwnerAuth } from './auth.js';
 
 const BASE_URL = process.env.BASE_URL || 'http://localhost:8787';
 const PORT = Number(process.env.PORT || 8787);
@@ -22,7 +21,6 @@ const app = createApp({
   ownerId: process.env.OWNER_ID || 'owner',
   adminToken: process.env.ADMIN_TOKEN || null
 });
-installOwnerAuth(app, db, () => BASE_URL);
 installConsentSession(app, db, () => BASE_URL);
 
 app.listen(PORT, () => {
