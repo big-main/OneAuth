@@ -209,7 +209,7 @@ test('full flow: connect GitHub, consent, token, and MCP tool call', async () =>
 
   const repos = await (await mcp(token, { jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'github_list_repos', arguments: {} } })).json();
   assert.equal(repos.result.isError, false);
-  assert.match(repos.result.content[0].text, /octocat\\/hello-world/);
+  assert.ok(repos.result.content[0].text.includes('octocat/hello-world'));
 
   const audit = await (await fetch(`${base}/audit`, { headers: { authorization: `Bearer ${ADMIN}` } })).json();
   assert.ok(audit.some((row) => row.tool === 'github_whoami' && row.ok === 1));
