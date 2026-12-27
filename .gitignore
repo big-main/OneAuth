@@ -1,2 +1,9 @@
 # Google App Engine generated folder
 appengine-generated/
+
+# OneAuth MVP
+node_modules/
+oneauth.db
+oneauth.db-shm
+oneauth.db-wal
+.env
