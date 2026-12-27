@@ -1,7 +1,7 @@
 import 'dotenv/config';
-import { openDb } from './src/db.js';
-import { createApp } from './src/app.js';
-import { installConsentSession } from './src/consent-session.js';
+import { openDb } from './db.js';
+import { createApp } from './app.js';
+import { installConsentSession } from './consent-session.js';
 
 const BASE_URL = process.env.BASE_URL || 'http://localhost:8787';
 const PORT = Number(process.env.PORT || 8787);
