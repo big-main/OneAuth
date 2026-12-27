@@ -108,7 +108,7 @@ export function installOwnerAuth(app, db, baseUrl) {
         <label>Email<br><input name="email" type="email" autocomplete="email" required></label><br><br>
         <label>Password<br><input name="password" type="password" autocomplete="current-password" required></label><br><br>
         <button type="submit">Sign in</button>
-      </form><p><a href="/register?next=${encodeURIComponent(next)}">Create an account</a></p>
+      </form><p><a href="/account/register?next=${encodeURIComponent(next)}">Create an account</a></p>
     `));
   });
 
@@ -127,11 +127,11 @@ export function installOwnerAuth(app, db, baseUrl) {
     res.redirect(safeNext(req.body?.next));
   });
 
-  app.get('/register', (req, res) => {
+  app.get('/account/register', (req, res) => {
     if (req.userId) return res.redirect('/');
     const next = safeNext(req.query.next);
     res.type('html').send(page('Create your OneAuth account', `
-      <form method="post" action="/register">
+      <form method="post" action="/account/register">
         <input type="hidden" name="next" value="${escapeHtml(next)}">
         <label>Email<br><input name="email" type="email" autocomplete="email" required></label><br><br>
         <label>Password (at least 12 characters)<br><input name="password" type="password" autocomplete="new-password" minlength="12" required></label><br><br>
@@ -140,7 +140,7 @@ export function installOwnerAuth(app, db, baseUrl) {
     `));
   });
 
-  app.post('/register', (req, res) => {
+  app.post('/account/register', (req, res) => {
     const email = String(req.body?.email || '').trim().toLowerCase();
     const password = req.body?.password;
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
