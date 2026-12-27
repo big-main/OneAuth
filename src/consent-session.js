@@ -49,6 +49,12 @@ export function installConsentSession(app, db, baseUrl) {
   const originalHandle = app.handle;
   const parseForm = express.urlencoded({ extended: false, limit: '100kb' });
   app.handle = function oneAuthConsentSession(req, res, done) {
+    Object.setPrototypeOf(req, app.request);
+    Object.setPrototypeOf(res, app.response);
+    req.res = res;
+    res.req = req;
+    if (!res.locals) res.locals = Object.create(null);
+
     const continueRequest = () => {
     const path = req.path || new URL(req.url, 'http://localhost').pathname;
 
