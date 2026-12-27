@@ -27,6 +27,9 @@ globalThis.fetch = async (url, opts = {}) => {
     githubCalls.lastAuth = opts.headers?.Authorization;
     return Response.json({ login: 'octocat', name: 'Octo Cat', html_url: 'https://github.com/octocat' });
   }
+  if (u.startsWith('https://api.github.com/users/octocat/repos?type=public')) {
+    return Response.json([{ full_name: 'octocat/hello-world', updated_at: '2026-12-01T00:00:00Z', html_url: 'https://github.com/octocat/hello-world' }]);
+  }
   return realFetch(url, opts);
 };
 
@@ -123,7 +126,9 @@ async function connectGithub(clientId) {
   const reqId = new URL(first.headers.get('location'), base).searchParams.get('req');
   const r = await fetch(`${base}/connect/github?req=${reqId}`, noRedirect);
   assert.equal(r.status, 302);
-  const ghState = new URL(r.headers.get('location')).searchParams.get('state');
+  const authUrl = new URL(r.headers.get('location'));
+  assert.equal(authUrl.searchParams.get('scope'), 'read:user', 'GitHub OAuth must request only profile scope');
+  const ghState = authUrl.searchParams.get('state');
   const cb = await fetch(`${base}/connect/github/callback?code=gh-code&state=${ghState}`, noRedirect);
   assert.equal(cb.status, 302);
   assert.match(cb.headers.get('location'), /^\/consent\?req=/);
@@ -201,6 +206,10 @@ test('full flow: connect GitHub, consent, token, and MCP tool call', async () =>
   assert.match(call.result.content[0].text, /octocat/);
   assert.equal(githubCalls.lastAuth, 'Bearer gho_fake_provider_token', 'provider token used server-side');
   assert.ok(!JSON.stringify(call).includes('gho_fake_provider_token'), 'provider token never returned to client');
+
+  const repos = await (await mcp(token, { jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'github_list_repos', arguments: {} } })).json();
+  assert.equal(repos.result.isError, false);
+  assert.match(repos.result.content[0].text, /octocat\\/hello-world/);
 
   const audit = await (await fetch(`${base}/audit`, { headers: { authorization: `Bearer ${ADMIN}` } })).json();
   assert.ok(audit.some((row) => row.tool === 'github_whoami' && row.ok === 1));
