@@ -33,6 +33,16 @@ function safeNext(value) {
     : '/';
 }
 
+function rejectCrossOrigin(req, res) {
+  const origin = req.headers.origin;
+  if (!origin) return false;
+  try {
+    if (new URL(origin).origin === new URL(baseUrl()).origin) return false;
+  } catch {}
+  res.status(403).type('text').send('Cross-origin request rejected.');
+  return true;
+}
+
 function cookieValue(header) {
   for (const part of String(header || '').split(';')) {
     const i = part.indexOf('=');
@@ -113,6 +123,7 @@ export function installOwnerAuth(app, db, baseUrl) {
   });
 
   app.post('/login', (req, res) => {
+    if (rejectCrossOrigin(req, res)) return;
     const { email, password } = req.body || {};
     const normalized = String(email || '').trim().toLowerCase();
     const user = getUser.get(normalized);
@@ -141,10 +152,11 @@ export function installOwnerAuth(app, db, baseUrl) {
   });
 
   app.post('/account/register', (req, res) => {
+    if (rejectCrossOrigin(req, res)) return;
     const email = String(req.body?.email || '').trim().toLowerCase();
     const password = req.body?.password;
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
-      return res.status(400).type('html').send(page('Invalid email', '<p>Enter a valid email address.</p><p><a href="/register">Try again</a></p>'));
+      return res.status(400).type('html').send(page('Invalid email', '<p>Enter a valid email address.</p><p><a href="/account/register">Try again</a></p>'));
     }
     if (typeof password !== 'string' || password.length < 12 || Buffer.byteLength(password, 'utf8') > 1024) {
       return res.status(400).type('html').send(page('Invalid password', '<p>Use a password between 12 and 1024 bytes.</p><p><a href="/register">Try again</a></p>'));
@@ -169,6 +181,7 @@ export function installOwnerAuth(app, db, baseUrl) {
   });
 
   app.post('/logout', (req, res) => {
+    if (rejectCrossOrigin(req, res)) return;
     const token = cookieValue(req.headers.cookie);
     if (token) deleteSession.run(hash(token));
     res.append('Set-Cookie', `${COOKIE}=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax${String(baseUrl()).startsWith('https://') ? '; Secure' : ''}`);
