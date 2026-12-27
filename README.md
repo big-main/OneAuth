@@ -61,7 +61,7 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 npm test
 ```
 
-18 tests cover discovery, registration, PKCE, consent, CSRF, code reuse, state replay, token hashing,
+19 tests cover discovery, registration, PKCE, consent, per-tool grants, CSRF, code reuse, state replay, token hashing,
 revocation and the MCP surface. The GitHub network calls are stubbed in tests.
 
 ## Known limits
