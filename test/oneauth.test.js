@@ -80,11 +80,13 @@ async function authorize({ clientId, redirectUri = 'http://localhost:9999/cb', c
   return { reqId, csrf, page };
 }
 
-async function decide({ reqId, csrf, decision = 'allow' }) {
+async function decide({ reqId, csrf, decision = 'allow', tools = ['github_whoami', 'github_list_repos'] }) {
+  const body = new URLSearchParams({ req: reqId, csrf, decision });
+  for (const tool of tools) body.append('tools', tool);
   return fetch(`${base}/consent/decision`, {
     method: 'POST',
     headers: { 'content-type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ req: reqId, csrf, decision }),
+    body,
     ...noRedirect
   });
 }
@@ -202,6 +204,35 @@ test('full flow: connect GitHub, consent, token, and MCP tool call', async () =>
 
   const audit = await (await fetch(`${base}/audit`, { headers: { authorization: `Bearer ${ADMIN}` } })).json();
   assert.ok(audit.some((row) => row.tool === 'github_whoami' && row.ok === 1));
+});
+
+
+test('per-tool consent limits discovery and blocks ungranted operations', async () => {
+  const clientId = await register('Least Privilege Client');
+  const { verifier, challenge } = pkce();
+  await connectGithub(clientId);
+  const { code } = await getCode({ clientId, challenge });
+  const tokenResponse = await exchange({ code, verifier, clientId });
+  const { access_token: token } = await tokenResponse.json();
+
+  const listed = await (await mcp(token, { jsonrpc: '2.0', id: 1, method: 'tools/list' })).json();
+  const names = listed.result.tools.map((tool) => tool.name);
+  assert.deepEqual(names, ['github_whoami', 'github_list_repos']);
+
+  const limitedClient = await register('Profile Only Client');
+  const { verifier: verifier2, challenge: challenge2 } = pkce();
+  const auth = await authorize({ clientId: limitedClient, challenge: challenge2 });
+  const decision = await decide({ reqId: auth.reqId, csrf: auth.csrf, tools: ['github_whoami'] });
+  assert.equal(decision.status, 302);
+  const code2 = new URL(decision.headers.get('location'), base).searchParams.get('code');
+  const token2 = (await (await exchange({ code: code2, verifier: verifier2, clientId: limitedClient })).json()).access_token;
+
+  const limitedList = await (await mcp(token2, { jsonrpc: '2.0', id: 2, method: 'tools/list' })).json();
+  assert.deepEqual(limitedList.result.tools.map((tool) => tool.name), ['github_whoami']);
+
+  const denied = await (await mcp(token2, { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'github_list_repos', arguments: {} } })).json();
+  assert.equal(denied.result.isError, true);
+  assert.match(denied.result.content[0].text, /Permission denied/);
 });
 
 test('consent is required even when GitHub is already connected (no silent code)', async () => {
