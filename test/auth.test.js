@@ -20,9 +20,25 @@ test('owner registration, login, session, and logout', async () => {
     assert.equal(unauthenticated.status, 302);
     assert.ok(unauthenticated.headers.get('location').includes('/login?next='));
 
-    const register = await fetch(`${base}/account/register`, {
+    const missingOrigin = await fetch(`${base}/account/register`, {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ email: 'blocked@example.com', password: 'correct-horse-battery-staple' }),
+      redirect: 'manual'
+    });
+    assert.equal(missingOrigin.status, 403);
+
+    const wrongOrigin = await fetch(`${base}/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded', origin: 'https://attacker.example' },
+      body: new URLSearchParams({ email: 'owner@example.com', password: 'anything' }),
+      redirect: 'manual'
+    });
+    assert.equal(wrongOrigin.status, 403);
+
+    const register = await fetch(`${base}/account/register`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded', origin: base },
       body: new URLSearchParams({ email: 'owner@example.com', password: 'correct-horse-battery-staple', next: '/private' }),
       redirect: 'manual'
     });
@@ -38,7 +54,7 @@ test('owner registration, login, session, and logout', async () => {
 
     const duplicate = await fetch(`${base}/account/register`, {
       method: 'POST',
-      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      headers: { 'content-type': 'application/x-www-form-urlencoded', origin: base },
       body: new URLSearchParams({ email: 'OWNER@example.com', password: 'correct-horse-battery-staple' }),
       redirect: 'manual'
     });
@@ -46,7 +62,7 @@ test('owner registration, login, session, and logout', async () => {
 
     const badLogin = await fetch(`${base}/login`, {
       method: 'POST',
-      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      headers: { 'content-type': 'application/x-www-form-urlencoded', origin: base },
       body: new URLSearchParams({ email: 'owner@example.com', password: 'wrong-password' }),
       redirect: 'manual'
     });
@@ -54,7 +70,7 @@ test('owner registration, login, session, and logout', async () => {
 
     const login = await fetch(`${base}/login`, {
       method: 'POST',
-      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      headers: { 'content-type': 'application/x-www-form-urlencoded', origin: base },
       body: new URLSearchParams({ email: 'owner@example.com', password: 'correct-horse-battery-staple' }),
       redirect: 'manual'
     });
