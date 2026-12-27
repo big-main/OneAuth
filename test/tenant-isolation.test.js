@@ -21,6 +21,7 @@ test('pending OAuth consent requests are isolated between owner accounts', async
     method: 'POST',
     headers: {
       'content-type': 'application/x-www-form-urlencoded',
+      origin: base,
       ...(cookie ? { cookie } : {})
     },
     body: new URLSearchParams(values),
