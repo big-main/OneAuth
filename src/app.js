@@ -188,17 +188,33 @@ export function createApp({ db, baseUrl, ownerId = 'owner', adminToken = null })
       );
     }
 
+    const availableTools = Object.entries(connectors).flatMap(([connectorName, connector]) =>
+      Object.entries(connector.tools).map(([toolName, tool]) => ({
+        name: toolName,
+        connector: connectorName,
+        description: tool.description
+      }))
+    );
+    const toolChoices = availableTools.map((tool) =>
+      `<label style="display:block;padding:10px;border:1px solid #ddd;border-radius:8px;margin:8px 0;">
+         <input type="checkbox" name="tools" value="${esc(tool.name)}">
+         <b>${esc(tool.name)}</b><br><small>${esc(tool.description)}</small>
+       </label>`
+    ).join('');
+
     res.send(
       page(
         'Allow access',
-        `<h2>Allow access?</h2>
-         <p><b>${name}</b> is asking to use your GitHub account through OneAuth.</p>
-         <p style="color:#555">It can list your repositories and read your GitHub profile.</p>
-         <form method="post" action="/consent/decision" style="display:flex;gap:8px;">
+        `<h2>Choose what this agent can do</h2>
+         <p><b>${name}</b> is requesting access through OneAuth. Nothing is selected by default.</p>
+         <form method="post" action="/consent/decision">
            <input type="hidden" name="req" value="${esc(pending.req_id)}">
            <input type="hidden" name="csrf" value="${esc(pending.csrf)}">
-           <button name="decision" value="allow" style="padding:10px 16px;">Allow</button>
-           <button name="decision" value="deny" style="padding:10px 16px;">Deny</button>
+           ${toolChoices}
+           <div style="display:flex;gap:8px;margin-top:16px;">
+             <button name="decision" value="allow" style="padding:10px 16px;">Allow selected tools</button>
+             <button name="decision" value="deny" style="padding:10px 16px;">Deny</button>
+           </div>
          </form>`
       )
     );
@@ -206,6 +222,7 @@ export function createApp({ db, baseUrl, ownerId = 'owner', adminToken = null })
 
   app.post('/consent/decision', (req, res) => {
     const { req: reqId, csrf, decision } = req.body || {};
+    const submittedTools = req.body?.tools == null ? [] : Array.isArray(req.body.tools) ? req.body.tools : [req.body.tools];
     const pending = livePending(reqId);
     if (!pending) return res.status(400).send(page('Expired', '<p>This sign-in request expired.</p>'));
     if (csrf !== pending.csrf) return res.status(400).send(page('Error', '<p>Invalid form submission.</p>'));
@@ -220,13 +237,21 @@ export function createApp({ db, baseUrl, ownerId = 'owner', adminToken = null })
       return redirectError(res, pending.redirect_uri, pending.state, 'access_denied', 'No connected account');
     }
 
+    const availableToolNames = new Set(
+      Object.values(connectors).flatMap((connector) => Object.keys(connector.tools))
+    );
+    const selectedTools = [...new Set(submittedTools.map(String))];
+    if (selectedTools.length === 0 || selectedTools.some((name) => !availableToolNames.has(name))) {
+      return redirectError(res, pending.redirect_uri, pending.state, 'access_denied', 'No valid tools were approved');
+    }
+
     const code = randomId(32);
     stmt.insertCode.run(
       code,
       pending.client_id,
       pending.redirect_uri,
       pending.code_challenge,
-      JSON.stringify(['github']),
+      JSON.stringify(selectedTools),
       Date.now() + CODE_TTL_MS
     );
     const url = new URL(pending.redirect_uri);
@@ -330,7 +355,7 @@ export function createApp({ db, baseUrl, ownerId = 'owner', adminToken = null })
       res.set('WWW-Authenticate', `Bearer resource_metadata="${base()}/.well-known/oauth-protected-resource"`);
       return res.status(401).json({ error: 'invalid_token' });
     }
-    req.grant = { clientId: row.client_id, connectors: JSON.parse(row.connectors) };
+    req.grant = { clientId: row.client_id, tools: JSON.parse(row.connectors) };
     next();
   }
 
@@ -344,13 +369,12 @@ export function createApp({ db, baseUrl, ownerId = 'owner', adminToken = null })
     if (method.startsWith('notifications/')) return res.status(202).end();
 
     const allTools = {};
-    for (const name of req.grant.connectors) {
-      const c = connectors[name];
-      if (!c) continue;
-      for (const [toolName, tool] of Object.entries(c.tools)) {
-        allTools[toolName] = { connector: name, ...tool };
+    for (const [connectorName, connector] of Object.entries(connectors)) {
+      for (const [toolName, tool] of Object.entries(connector.tools)) {
+        allTools[toolName] = { connector: connectorName, ...tool };
       }
     }
+    const grantedTools = new Set(req.grant.tools);
 
     if (method === 'initialize') {
       const asked = params?.protocolVersion;
@@ -371,7 +395,7 @@ export function createApp({ db, baseUrl, ownerId = 'owner', adminToken = null })
         jsonrpc: '2.0',
         id,
         result: {
-          tools: Object.entries(allTools).map(([name, t]) => ({
+          tools: Object.entries(allTools).filter(([name]) => grantedTools.has(name)).map(([name, t]) => ({
             name,
             description: t.description,
             inputSchema: t.inputSchema
@@ -385,8 +409,17 @@ export function createApp({ db, baseUrl, ownerId = 'owner', adminToken = null })
       const tool = allTools[name];
       if (!tool) return rpcError(res, id, -32602, `Unknown tool: ${name}`);
 
-      const vault = stmt.getVault.get(ownerId, tool.connector);
       const log = (ok, error) => stmt.insertAudit.run(Date.now(), req.grant.clientId, name, ok ? 1 : 0, error || null);
+      if (!grantedTools.has(name)) {
+        log(false, 'permission_denied');
+        return res.json({
+          jsonrpc: '2.0',
+          id,
+          result: { content: [{ type: 'text', text: `Permission denied: this client was not granted ${name}.` }], isError: true }
+        });
+      }
+
+      const vault = stmt.getVault.get(ownerId, tool.connector);
       if (!vault) {
         log(false, 'no_credential');
         return res.json({
