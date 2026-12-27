@@ -15,7 +15,7 @@ test('owner login throttles repeated failures and clears the counter after succe
 
   const submit = (email, password) => fetch(`${base}/login`, {
     method: 'POST',
-    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    headers: { 'content-type': 'application/x-www-form-urlencoded', origin: base },
     body: new URLSearchParams({ email, password }),
     redirect: 'manual'
   });
@@ -23,7 +23,7 @@ test('owner login throttles repeated failures and clears the counter after succe
   try {
     const registration = await fetch(`${base}/account/register`, {
       method: 'POST',
-      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      headers: { 'content-type': 'application/x-www-form-urlencoded', origin: base },
       body: new URLSearchParams({
         email: 'ratelimit@example.com',
         password: 'correct-horse-battery-staple'
