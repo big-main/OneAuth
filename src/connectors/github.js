@@ -7,13 +7,13 @@ export const github = {
   name: 'github',
   authUrl: 'https://github.com/login/oauth/authorize',
   tokenUrl: 'https://github.com/login/oauth/access_token',
-  scope: 'read:user repo',
+  // Only profile access is requested. Repository enumeration is public-only.
 
   buildAuthUrl({ clientId, redirectUri, state }) {
     const u = new URL(this.authUrl);
     u.searchParams.set('client_id', clientId);
     u.searchParams.set('redirect_uri', redirectUri);
-    u.searchParams.set('scope', this.scope);
+    u.searchParams.set('scope', 'read:user');
     u.searchParams.set('state', state);
     return u.toString();
   },
@@ -43,14 +43,18 @@ export const github = {
       description: 'List the authenticated GitHub user\'s repositories (name, visibility, updated_at).',
       inputSchema: { type: 'object', properties: {}, additionalProperties: false },
       async handler(token) {
-        const res = await fetch('https://api.github.com/user/repos?per_page=20&sort=updated', {
+        const profile = await fetch('https://api.github.com/user', {
           headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json' }
+        });
+        if (!profile.ok) throw new Error(`GitHub API error: ${profile.status}`);
+        const user = await profile.json();
+        const res = await fetch(`https://api.github.com/users/${encodeURIComponent(user.login)}/repos?type=public&per_page=20&sort=updated`, {
+          headers: { Accept: 'application/vnd.github+json' }
         });
         if (!res.ok) throw new Error(`GitHub API error: ${res.status}`);
         const repos = await res.json();
         return repos.map((r) => ({
           name: r.full_name,
-          private: r.private,
           updated_at: r.updated_at,
           url: r.html_url
         }));
