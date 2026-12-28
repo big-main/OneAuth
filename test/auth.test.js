@@ -9,11 +9,12 @@ test('owner registration, login, session, and logout', async () => {
   const app = express();
   app.use(express.urlencoded({ extended: false }));
   app.use(express.json());
-  installOwnerAuth(app, db, () => 'http://localhost');
+  let base;
+  installOwnerAuth(app, db, () => base);
   app.get('/private', (req, res) => req.userId ? res.json({ userId: req.userId, email: req.userEmail }) : res.status(401).end());
   const server = app.listen(0, '127.0.0.1');
   await new Promise((resolve) => server.once('listening', resolve));
-  const base = `http://127.0.0.1:${server.address().port}`;
+  base = `http://127.0.0.1:${server.address().port}`;
 
   try {
     const unauthenticated = await fetch(`${base}/authorize?client_id=not-real`, { redirect: 'manual' });
@@ -80,7 +81,7 @@ test('owner registration, login, session, and logout', async () => {
 
     const logout = await fetch(`${base}/logout`, {
       method: 'POST',
-      headers: { cookie: loginCookie },
+      headers: { cookie: loginCookie, origin: base },
       redirect: 'manual'
     });
     assert.equal(logout.status, 302);
