@@ -150,7 +150,7 @@ export function installOwnerAuth(app, db, baseUrl) {
     const { email, password } = req.body || {};
     const normalized = String(email || '').trim().toLowerCase();
     const remoteAddress = req.socket?.remoteAddress || 'unknown';
-    const attemptKey = hash(`${normalized}\\0${remoteAddress}`);
+    const attemptKey = hash(`${normalized}\0${remoteAddress}`);
     const now = Date.now();
     const previous = getLoginAttempt.get(attemptKey);
 
