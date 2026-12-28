@@ -8,10 +8,11 @@ test('owner login throttles repeated failures and clears the counter after succe
   const db = new Database(':memory:');
   const app = express();
   app.use(express.urlencoded({ extended: false }));
-  installOwnerAuth(app, db, () => 'http://localhost');
+  let base;
+  installOwnerAuth(app, db, () => base);
   const server = app.listen(0, '127.0.0.1');
   await new Promise((resolve) => server.once('listening', resolve));
-  const base = `http://127.0.0.1:${server.address().port}`;
+  base = `http://127.0.0.1:${server.address().port}`;
 
   const submit = (email, password) => fetch(`${base}/login`, {
     method: 'POST',
