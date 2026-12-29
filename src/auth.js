@@ -37,7 +37,7 @@ function safeNext(value) {
     : '/';
 }
 
-function rejectCrossOrigin(req, res) {
+function rejectCrossOrigin(req, res, baseUrl) {
   const expectedOrigin = new URL(baseUrl()).origin;
   const suppliedOrigin = req.headers.origin;
   const suppliedReferer = req.headers.referer;
@@ -146,7 +146,7 @@ export function installOwnerAuth(app, db, baseUrl) {
   });
 
   app.post('/login', (req, res) => {
-    if (rejectCrossOrigin(req, res)) return;
+    if (rejectCrossOrigin(req, res, baseUrl)) return;
     const { email, password } = req.body || {};
     const normalized = String(email || '').trim().toLowerCase();
     const remoteAddress = req.socket?.remoteAddress || 'unknown';
@@ -196,7 +196,7 @@ export function installOwnerAuth(app, db, baseUrl) {
   });
 
   app.post('/account/register', (req, res) => {
-    if (rejectCrossOrigin(req, res)) return;
+    if (rejectCrossOrigin(req, res, baseUrl)) return;
     const email = String(req.body?.email || '').trim().toLowerCase();
     const password = req.body?.password;
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
@@ -225,7 +225,7 @@ export function installOwnerAuth(app, db, baseUrl) {
   });
 
   app.post('/logout', (req, res) => {
-    if (rejectCrossOrigin(req, res)) return;
+    if (rejectCrossOrigin(req, res, baseUrl)) return;
     const token = cookieValue(req.headers.cookie);
     if (token) deleteSession.run(hash(token));
     res.append('Set-Cookie', `${COOKIE}=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax${String(baseUrl()).startsWith('https://') ? '; Secure' : ''}`);
